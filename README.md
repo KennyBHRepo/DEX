@@ -90,6 +90,7 @@ Pinch means touching your thumb tip to a fingertip, like an OK sign, with your o
 | Pinch ring | ⌘-click: open a link in a new tab, or pick several files |
 | Pinch pinky | ⇧-click: extend a selection to here |
 | Fist | Freeze the cursor where it is |
+| Three fingers up, then turn your hand like a dial | **Volume**: clockwise is louder, counter-clockwise is quieter. The cursor stays frozen while you turn it |
 
 ### Left hand: shortcuts
 
@@ -109,8 +110,9 @@ Pinch means touching your thumb tip to a fingertip, like an OK sign, with your o
 | Thumbs down | | | | | Close tab |
 | Thumbs up | Slide sideways to pick an app, drop the pose to switch to it (⌘-Tab) | | | | |
 | Fist | Precision mode: the right-hand cursor moves at a quarter speed for small targets | | | | |
+| Three fingers up, then turn your hand like a dial | **Brightness**: clockwise is brighter, counter-clockwise is dimmer | | | | |
 
-Swipes follow the trackpad: swiping left goes to the next thing.
+Swipes follow the trackpad: swiping left goes to the next thing. A swipe can be a quick wrist flick, slap or back-slap of the hand (the fingertips only need to travel about a third of a hand-length, fast). A full arm sweep still works. Tune with `swipe_distance` and `swipe_speed` in `config.json`.
 
 ### Either hand: dictation (Wispr Flow)
 
@@ -124,7 +126,10 @@ Prefer not to hold the sign while you talk? Set `"dictation_mode": "hands_free"`
 |---|---|
 | Both palms open, held | Spotlight search |
 | Left index pinch, then right index pinch, spread or squeeze | Zoom in or out |
+| Both hands make an L (index up, thumb out, like a picture frame), held | Screenshot of the whole screen (⌘⇧3). Set `"both.frame.hold": "screenshot"` in `config.json` bindings to pick a region instead |
 | Both fists, held for a second | Turn gestures off |
+
+The dials turn on after you hold three fingers up for about a third of a second, and each 12 degrees of slow turn is one step. A fast wrist flick is a swipe, not a dial, and a slow turn is never a swipe. Tune with `dial_step_deg`, `dial_settle_s` and `dial_max_rate_dps`, or switch them off with `"dials": false` in `config.json`. Brightness uses the Mac's brightness keys, so it follows your keyboard's behavior.
 
 ### Everyday flows
 

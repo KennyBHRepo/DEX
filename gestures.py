@@ -34,7 +34,7 @@ ACTIONS = {
     "next_desktop": "ctrl+right", "prev_desktop": "ctrl+left",
     "mission_control": "ctrl+up", "app_expose": "ctrl+down",
     "next_window": "cmd+`", "minimize": "cmd+m", "spotlight": "cmd+space",
-    "screenshot": "cmd+shift+4", "zoom_in": "cmd+=", "zoom_out": "cmd+-",
+    "screenshot": "cmd+shift+4", "screenshot_full": "cmd+shift+3", "zoom_in": "cmd+=", "zoom_out": "cmd+-",
     "enter": "return", "escape": "esc", "page_down": "pagedown", "page_up": "pageup",
     "top": "cmd+up", "bottom": "cmd+down",
 }
@@ -70,6 +70,7 @@ DEFAULT_BINDINGS = {
     "left.thumbs_down.hold": "close_tab",
     # Both hands.
     "both.open.hold": "spotlight",
+    "both.frame.hold": "screenshot_full",   # both hands make an L (a picture frame)
 }
 
 DEFAULTS = {
@@ -88,12 +89,19 @@ DEFAULTS = {
     "invert_scroll": False,
     "tap_hold_s": 0.55,         # left finger pinch longer than this = "hold"
     "pose_hold_s": 0.6,         # hand shape held still this long = "hold"
-    "swipe_speed": 2.2,         # hand-lengths per second
-    "swipe_distance": 1.2,      # hand-lengths
+    "swipe_speed": 3.0,         # hand-lengths per second (a quick slap)
+    "swipe_distance": 0.35,     # hand-lengths of fingertip travel (wrist flick; was 1.2 for a full sweep)
     "swipe_cooldown_s": 0.7,
     "app_switcher": True,       # left thumbs-up = ⌘-Tab switcher
     "app_switch_step": 0.7,     # hand-lengths of sideways travel per app
     "pause_hold_s": 1.0,
+    # Dials: hold three fingers up and turn your hand like a dial. Right = volume, left = brightness.
+    "dials": True,
+    "dial_pose": "three",
+    "dial_max_rate_dps": 150,   # turning faster than this is a wrist flick, not a dial
+    "dial_step_deg": 12,        # degrees of twist per volume / brightness step
+    "dial_settle_s": 0.3,       # hold the fist this long before the dial arms
+    "dial_max_jump_deg": 60,    # a bigger jump between frames is a tracking glitch
     "zoom_step": 1.18,
     "swap_hands": False,        # true if you'd rather point with your left
     # Dictation (Wispr Flow): 🤙 "call me" sign with either hand.
@@ -121,6 +129,30 @@ def hand_scale(lm):
 def palm_center(lm):
     pts = [lm[i] for i in (WRIST, INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)]
     return (sum(p[0] for p in pts) / 5, sum(p[1] for p in pts) / 5)
+
+
+def flick_point(lm):
+    """Average of the four fingertips. A wrist flick barely moves the palm
+    (the wrist stays put) but swings the fingertips, so swipes track this."""
+    pts = [lm[TIPS[f]] for f in ORDER]
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
+def hand_angle(lm):
+    """Roll of the hand in the image, degrees. Wrist to middle knuckle: pointing
+    straight up is -90, and twisting clockwise (as you see it) increases it."""
+    return math.degrees(math.atan2(lm[MIDDLE_MCP][1] - lm[WRIST][1],
+                                   lm[MIDDLE_MCP][0] - lm[WRIST][0]))
+
+
+def is_l_shape(lm, shape):
+    """Index finger up, thumb out to the side: one corner of a picture frame."""
+    if shape != "point" or not thumb_out(lm):
+        return False
+    ix, iy = lm[INDEX_TIP][0] - lm[INDEX_MCP][0], lm[INDEX_TIP][1] - lm[INDEX_MCP][1]
+    tx, ty = lm[THUMB_TIP][0] - lm[THUMB_MCP][0], lm[THUMB_TIP][1] - lm[THUMB_MCP][1]
+    n = math.hypot(ix, iy) * math.hypot(tx, ty)
+    return n > 0 and abs(ix * tx + iy * ty) / n < 0.35     # close to a right angle
 
 
 def pinch_ratios(lm):
@@ -259,7 +291,12 @@ class FingerPinch:
 
 
 class Swipe:
-    """A steady sweep over several frames. Tracking jumps don't count."""
+    """A quick sideways (or up/down) slap. Tracking jumps don't count.
+
+    Looks at the most recent frames, so a short, snappy flick from the wrist
+    counts as well as a long arm sweep, and standing still before it doesn't
+    dilute the speed.
+    """
 
     def __init__(self):
         self.hist = []
@@ -267,12 +304,23 @@ class Swipe:
     def reset(self):
         self.hist = []
 
-    def update(self, p, t, scale, speed, distance, window=0.35):
+    def update(self, p, t, scale, speed, distance, window=0.3, min_frames=3):
         self.hist = [h for h in self.hist if t - h[0] <= window] + [(t, p[0], p[1])]
-        if len(self.hist) < 4:
+        n = len(self.hist)
+        if n < min_frames:
             return None
-        t0, x0, y0 = self.hist[0]
-        t1, x1, y1 = self.hist[-1]
+        # Try the longest recent run first, then shorter ones ending at now.
+        for i in range(0, n - min_frames + 1):
+            hit = self._check(self.hist[i:], scale, speed, distance)
+            if hit:
+                self.hist = []
+                return hit
+        return None
+
+    @staticmethod
+    def _check(hist, scale, speed, distance):
+        t0, x0, y0 = hist[0]
+        t1, x1, y1 = hist[-1]
         dx, dy = (x1 - x0) / scale, (y1 - y0) / scale
         if abs(dx) >= 2 * abs(dy):
             axis, d = 1, dx
@@ -280,17 +328,67 @@ class Swipe:
             axis, d = 2, dy
         else:
             return None
-        steps = [(b[axis] - a[axis]) / scale for a, b in zip(self.hist, self.hist[1:])]
+        steps = [(b[axis] - a[axis]) / scale for a, b in zip(hist, hist[1:])]
         if max(abs(s) for s in steps) > 1.0:          # teleport, not a swipe
             return None
         if any(s * d < 0 and abs(s) > 0.06 for s in steps):  # changed direction
             return None
         if abs(d) < distance or abs(d) / max(1e-3, t1 - t0) < speed:
             return None
-        self.hist = []
         if axis == 1:
             return "left" if d < 0 else "right"
         return "up" if d < 0 else "down"
+
+
+def _wrap(deg):
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+class Dial:
+    """Turn a hand like a dial. Returns whole steps (+ clockwise, - counter).
+
+    A slow, steady turn counts. A fast one is a wrist flick (a swipe) and is
+    ignored, so flicking never also changes the volume.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.t0 = self.ref = self.last = self.t_last = None
+        self.twist_t = -10.0
+
+    @property
+    def armed(self):
+        return self.ref is not None
+
+    def turning(self, t, within=0.6):
+        """True shortly after a deliberate slow turn."""
+        return t - self.twist_t < within
+
+    def update(self, angle, t, step, settle, max_jump, max_rate=150.0):
+        if self.t0 is None or abs(_wrap(angle - self.last)) > max_jump:
+            self.t0, self.ref, self.last, self.t_last = t, None, angle, t   # start, or tracking glitch
+            return 0
+        dt = max(1e-3, t - self.t_last)
+        d = _wrap(angle - self.last)
+        self.last, self.t_last = angle, t
+        if abs(d) / dt > max_rate:                      # a flick: skip this motion
+            if self.ref is not None:
+                self.ref = _wrap(self.ref + d)
+            return 0
+        if abs(d) / dt > 12:                            # a deliberate turn, not jitter
+            self.twist_t = t
+        if t - self.t0 < settle:
+            return 0
+        if self.ref is None:
+            self.ref = angle
+            return 0
+        delta = _wrap(angle - self.ref)
+        n = int(delta / step)
+        if n:
+            self.ref = angle - (delta - n * step)
+        return max(-4, min(4, n))
 
 
 class StillHold:
@@ -364,6 +462,9 @@ class Engine:
         self.l_swipe = Swipe()
         self.l_hold = StillHold()
         self.both_hold = StillHold()
+        self.frame_hold = StillHold()
+        self.r_dial, self.l_dial = Dial(), Dial()
+        self._frame = self._both_fists = False
         self.pause_hold = Hold(c["pause_hold_s"])
         self.button_down = False
         self.last_pinch_t = -10.0
@@ -407,6 +508,23 @@ class Engine:
             self.do(self.bindings[key], st)
             return True
         return False
+
+    def _dial(self, dial, hand, kind, info, st, t):
+        """Three fingers up + turning the hand = a dial. Clockwise turns it up."""
+        c = self.cfg
+        if not c["dials"] or hand["pose"] != c["dial_pose"] or self._both_fists:
+            dial.reset()
+            return
+        n = dial.update(hand_angle(hand["lm"]), t, c["dial_step_deg"],
+                        c["dial_settle_s"], c["dial_max_jump_deg"], c["dial_max_rate_dps"])
+        if dial.armed:
+            info["mode"] = f"{kind} dial"
+        if n:
+            media = getattr(self.keys, "media", None)
+            if media:
+                for _ in range(abs(n)):
+                    media(f"{kind}_{'up' if n > 0 else 'down'}")
+            st["event"] = f"{kind} {'up' if n > 0 else 'down'}"
 
     # ---------- utilities ----------
     def _map(self, p):
@@ -470,6 +588,7 @@ class Engine:
             hand = {"lm": lm, "raw": h["lm"], "scale": hand_scale(lm),
                     "shape": classify(lm), "ratios": pinch_ratios(lm),
                     "dictation_only": h.get("dictation_only", False)}
+            hand["frame"] = is_l_shape(lm, hand["shape"])
             if label == "Right" and right is None:
                 right = hand
             elif label == "Left" and left is None:
@@ -498,6 +617,7 @@ class Engine:
             st["hold"] = self.pause_hold.progress(t)
             st["hold_label"] = "resume" if self.paused else "pause"
         st["paused"] = self.paused
+        self._both_fists = both_fists
         if self.paused:
             self.status = st
             return st
@@ -517,6 +637,17 @@ class Engine:
         if key:
             st["hold"] = self.both_hold.progress(t, c["pose_hold_s"])
             st["hold_label"] = label_for(self.bindings[key])
+
+        # Both hands make an L (a picture frame), held still: screenshot.
+        self._frame = bool(left and right and left["frame"] and right["frame"])
+        fkey = "both.frame.hold" if self._frame and "both.frame.hold" in self.bindings else None
+        fmid = palm_center(left["lm"]) if left else (0, 0)
+        if self.frame_hold.update(fkey, fmid, t, left["scale"] if left else 1, c["pose_hold_s"]):
+            self._bound(fkey, st)
+        if fkey:
+            prog = self.frame_hold.progress(t, c["pose_hold_s"])
+            if prog > 0.15:
+                st["hold"], st["hold_label"] = prog, label_for(self.bindings[fkey])
 
         self._left(left, right, both_open, st, t, dt)
         self._right(right, left, st, t, dt)
@@ -563,6 +694,7 @@ class Engine:
                 self.scroll_prev = None
             self._end_switcher()
             self.l_swipe.reset()
+            self.l_dial.reset()
             self.l_hold.update(None, (0, 0), t, 1, 1)
             self.l_last_pose = None
             return
@@ -651,17 +783,21 @@ class Engine:
         # Left fist: precision mode for the right-hand cursor.
         if pose == "fist" and right is not None and right.get("pose") != "fist":
             info["mode"] = "precision"
+        # Left three fingers, turned slowly like a dial: brightness.
+        self._dial(self.l_dial, left, "brightness", info, st, t)
 
         # Hand-shape swipes.
         if pose and any(k.startswith(f"left.{pose}.swipe_") for k in self.bindings):
-            d = self.l_swipe.update(pc, t, s, c["swipe_speed"], c["swipe_distance"])
+            d = self.l_swipe.update(flick_point(lm), t, s, c["swipe_speed"], c["swipe_distance"])
+            if d and self.l_dial.turning(t):            # a slow dial turn is not a swipe
+                d = None
             if d and t > self.swipe_cool and self._bound(f"left.{pose}.swipe_{d}", st):
                 self.swipe_cool = t + c["swipe_cooldown_s"]
                 self.l_hold.update(None, pc, t, s, 1)
 
         # Hand-shape holds.
         hold_key = f"left.{pose}.hold"
-        if both_open or hold_key not in self.bindings:
+        if both_open or self._frame or hold_key not in self.bindings:
             hold_key = None
         if self.l_hold.update(hold_key, pc, t, s, c["pose_hold_s"]):
             self._bound(hold_key, st)
@@ -683,15 +819,19 @@ class Engine:
             self.fx.reset()
             self.fy.reset()
             self.prec = None
+            self.r_dial.reset()
             return
         lm, raw = right["lm"], right["raw"]
         frozen = right["pose"] in ("fist", "call")   # cursor stays put while you dictate
+        if c["dials"] and right["pose"] == c["dial_pose"]:
+            frozen = True                            # ...and while you turn the volume dial
         blocked = right["shape"] in ("fist", "thumbs_up", "thumbs_down")
         started, ended = self.r_pinch.update(right["ratios"], blocked, t)
         finger = self.r_pinch.finger
         info = {"pose": right["pose"], "pinch": finger,
                 "mode": "dictate" if right["pose"] == "call" else "point"}
         st["right"] = info
+        self._dial(self.r_dial, right, "volume", info, st, t)
 
         # Cursor anchor: between the index and middle knuckles. Unlike a
         # fingertip it barely moves when you pinch, so clicks land on target.
@@ -742,7 +882,7 @@ class Engine:
             self.last_pinch_t = t
         settling = (t - self.last_pinch_t) < c["click_settle_s"]
         if frozen:
-            info["mode"] = "freeze"
+            info["mode"] = info["mode"] if self.r_dial.armed else "freeze"
         elif not settling:
             self.cursor = (sx, sy)
             self.mouse.move(sx, sy)
@@ -793,7 +933,8 @@ def cheat_sheet(bindings=None):
     lines = [("RIGHT HAND", "the mouse"),
              ("move hand", "move cursor"),
              ("pinch index", "click · hold to drag/select · 2x = double click"),
-             ("fist", "freeze cursor")]
+             ("fist", "freeze cursor"),
+             ("three fingers + turn hand", "volume dial (clockwise = louder)")]
     for f in ("middle", "ring", "pinky"):
         if b.get(f"right.{f}.pinch"):
             lines.append((f"pinch {f}", label_for(b[f"right.{f}.pinch"])))
@@ -815,11 +956,14 @@ def cheat_sheet(bindings=None):
         if parts:
             lines.append((names[pose], " · ".join(parts)))
     lines += [("thumbs up + slide", "app switcher (⌘-Tab)"),
-              ("fist", "precision cursor")]
+              ("fist", "precision cursor"),
+              ("three fingers + turn hand", "brightness dial (clockwise = brighter)")]
     lines += [("EITHER HAND", ""), ("call-me sign (thumb+pinky)", "dictate with Wispr Flow")]
     lines += [("BOTH HANDS", "")]
     if b.get("both.open.hold"):
         lines.append(("both palms, hold", label_for(b["both.open.hold"])))
+    if b.get("both.frame.hold"):
+        lines.append(("both hands make an L, hold", label_for(b["both.frame.hold"])))
     lines += [("left pinch + right pinch", "spread / squeeze to zoom"),
               ("both fists, hold", "pause / resume")]
     return lines

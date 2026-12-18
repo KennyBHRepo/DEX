@@ -58,6 +58,13 @@ class DryRun:
     def hold(self, combo, down):
         self.log.append(("hold", combo, down))
 
+    def media(self, name):
+        self.log.append(("media", name))
+
+
+# System media keys (NX_KEYTYPE_*): volume and display brightness.
+MEDIA_KEYS = {"volume_up": 0, "volume_down": 1, "brightness_up": 2, "brightness_down": 3}
+
 
 class MacBackend:
     def __init__(self):
@@ -167,6 +174,21 @@ class MacBackend:
         self.held.discard(m)
         self._key(MAC_MOD_KEYS[m], False, ())
 
+    def media(self, name):
+        """Tap a system media key: volume_up/down or brightness_up/down."""
+        code = MEDIA_KEYS.get(name)
+        if code is None:
+            return
+        try:
+            from AppKit import NSEvent
+        except ImportError:
+            return
+        for down in (True, False):
+            flags = 0xA00 if down else 0xB00
+            e = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
+                14, (0, 0), flags, 0, 0, None, 8, (code << 16) | flags, -1)
+            self.Q.CGEventPost(self.Q.kCGHIDEventTap, e.CGEvent())
+
     def hold(self, combo, down):
         """Press and keep holding a key or combo (e.g. Fn for Wispr push-to-talk)."""
         keys = [ALIASES.get(k, k) for k in combo.lower().split("+")]
@@ -243,6 +265,13 @@ class PynputBackend:
         ks = [self.names.get(ALIASES.get(k, k), k) for k in combo.lower().split("+")]
         for k in (ks if down else reversed(ks)):
             (self.k.press if down else self.k.release)(k)
+
+    def media(self, name):
+        key = {"volume_up": "media_volume_up", "volume_down": "media_volume_down"}.get(name)
+        k = getattr(self.Key, key, None) if key else None   # brightness: not available here
+        if k is not None:
+            self.k.press(k)
+            self.k.release(k)
 
 
 def make_backend(dry_run=False):

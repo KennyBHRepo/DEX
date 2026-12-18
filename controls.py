@@ -131,7 +131,8 @@ BINDABLE = (
        for f in ("middle", "ring", "pinky") for m in ("tap", "hold")]
     + [("Hand shapes", f"left.{s}.{m}", f"{SHAPES[s]}, {MOVES[m]}", "left")
        for s in SHAPES for m in MOVES]
-    + [("Both hands", "both.open.hold", "Both palms open, hold still", "both")]
+    + [("Both hands", "both.open.hold", "Both palms open, hold still", "both"),
+       ("Both hands", "both.frame.hold", "Both hands make an L (picture frame), hold still", "both")]
 )
 BINDABLE_KEYS = [b[1] for b in BINDABLE]
 
@@ -141,8 +142,10 @@ FIXED = [
     ("Pointer", "fixed.click", "Pinch thumb to index", "right", "Click · hold to drag or select", "Left click"),
     ("Pointer", "fixed.double", "Pinch twice / three times fast", "right", "Double / triple click", "Double click"),
     ("Pointer", "fixed.freeze", "Make a fist", "right", "Freeze pointer", "—"),
+    ("Pointer", "fixed.volume", "Hold three fingers up and turn your hand like a dial", "right", "Volume down / up", "Volume keys"),
     ("Shortcuts", "fixed.scroll", "Pinch thumb to index and move", "left", "Scroll, with momentum", "Scroll wheel"),
     ("Shortcuts", "fixed.precision", "Make a fist", "left", "Precision pointer (slow)", "—"),
+    ("Shortcuts", "fixed.brightness", "Hold three fingers up and turn your hand like a dial", "left", "Brightness down / up", "Brightness keys"),
     ("Shortcuts", "fixed.switcher", "Thumbs up, slide sideways", "left", "App switcher", "⌘Tab"),
     ("Both hands", "fixed.zoom", "Left index pinch, then right pinch, spread or squeeze", "both", "Zoom in / out", "⌘= / ⌘−"),
     ("Both hands", "fixed.stop", "Both fists, hold 1 second", "both", "Turn gestures off", "—"),

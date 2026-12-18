@@ -13,6 +13,14 @@ STARK is a native macOS interface around the original HandControl gesture engine
 
 The source, logo, app builder, installation scripts, documentation and tests are published here. The generated `.app` is a local launcher that depends on the source folder and Python environment; it is not a portable, notarized application bundle.
 
+## 2026-12-17 22:54:16 EST — Publish local gesture improvements
+
+* Imported the updated local gesture engine, media-key backend, Controls entries, documentation changes and new gesture tests from Desktop/Stark.
+* Added fingertip-based wrist-flick swipes, three-finger volume (right) and brightness (left) dials, and a held two-hand L-frame screenshot gesture.
+* Preserved the earlier either-hand dictation fix and repository-specific installation documentation.
+* All seven test scripts passed using the app's Python environment, including test_runtime, test_improvements and test_gestures_new. Camera-based gesture performance was not tested.
+* The installed launcher still references the old Desktop/HandControl source path; reinstall from Desktop/Stark before using that app copy. Existing custom swipe thresholds override the new defaults.
+
 ## October 30, 2026 at 09:30:38 AM EDT — Either-hand dictation fix
 
 * Fixed the intent guard blocking the thumb-and-pinky (🤙) dictation sign until an open palm had armed pointer control. Either hand can now request dictation directly, including with swapped hand roles.
